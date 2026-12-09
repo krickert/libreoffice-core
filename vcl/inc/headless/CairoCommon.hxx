@@ -73,6 +73,11 @@ private:
     bool mbAntiAlias;
     std::vector<double> maStroke;
 
+    // the user-to-device matrix the path was created under: cairo keeps path
+    // coordinates in device space, so the copy is only exact again under the
+    // same matrix
+    cairo_matrix_t maMatrix;
+
 public:
     SystemDependentData_CairoPath(size_t nSizeMeasure, cairo_t* cr, bool bNoJoin, bool bAntiAlias,
                                   const std::vector<double>* pStroke); // MM01
@@ -83,6 +88,7 @@ public:
     bool getNoJoin() const { return mbNoJoin; }
     bool getAntiAlias() const { return mbAntiAlias; }
     const std::vector<double>& getStroke() const { return maStroke; }
+    bool isCreatedUnder(cairo_t* cr) const;
 
     virtual sal_Int64 estimateUsageInBytes() const override;
 };

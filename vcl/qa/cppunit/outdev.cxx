@@ -7,6 +7,8 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/.
  */
 
+#include <cmath>
+
 #include <tools/color.hxx>
 #include <test/bootstrapfixture.hxx>
 #include <test/outputdevice.hxx>
@@ -2310,6 +2312,50 @@ CPPUNIT_TEST_FIXTURE(VclOutdevTest, TestGetOpenTypeMathConstant)
         nSubscriptShiftDown);
 
 #endif
+}
+
+CPPUNIT_TEST_FIXTURE(VclOutdevTest, testBufferedPathReusedAtOtherScale)
+{
+    // Enough points that the headless backend buffers the cairo path for it
+    auto makePolyPolygon = [] {
+        basegfx::B2DPolygon aPolygon;
+        for (int i = 0; i < 200; ++i)
+        {
+            const double fAngle = 2 * M_PI * i / 200;
+            aPolygon.append(
+                basegfx::B2DPoint(50 + 37.3 * std::cos(fAngle), 50 + 37.3 * std::sin(fAngle)));
+        }
+        aPolygon.setClosed(true);
+        return basegfx::B2DPolyPolygon(aPolygon);
+    };
+    auto render = [](const basegfx::B2DPolyPolygon& rPolyPolygon, double fScale) {
+        ScopedVclPtrInstance<VirtualDevice> pDev;
+        pDev->SetOutputSizePixel(Size(400, 400));
+        pDev->SetAntialiasing(AntialiasingFlags::Enable);
+        pDev->SetBackground(Wallpaper(COL_WHITE));
+        pDev->Erase();
+        pDev->SetLineColor();
+        pDev->SetFillColor(COL_BLACK);
+        MapMode aMapMode(MapUnit::MapPixel);
+        aMapMode.SetScaleX(fScale);
+        aMapMode.SetScaleY(fScale);
+        pDev->SetMapMode(aMapMode);
+        pDev->DrawPolyPolygon(rPolyPolygon);
+        pDev->SetMapMode(MapMode(MapUnit::MapPixel));
+        return pDev->GetBitmap(Point(), Size(400, 400));
+    };
+
+    // Paint one polygon small first, which buffers its path, then large
+    const basegfx::B2DPolyPolygon aShared(makePolyPolygon());
+    render(aShared, 0.0371);
+    const Bitmap aReused(render(aShared, 3.7));
+
+    // An equal polygon that was never painted has no buffered path
+    const Bitmap aFresh(render(makePolyPolygon(), 3.7));
+
+    // Without the fix the path buffered at the small scale was reused at the
+    // large one, and its rounding to the small scale's device grid showed
+    CPPUNIT_ASSERT_EQUAL(aFresh.GetChecksum(), aReused.GetChecksum());
 }
 
 CPPUNIT_PLUGIN_IMPLEMENT();

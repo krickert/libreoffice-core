@@ -338,6 +338,7 @@ SystemDependentData_CairoPath::SystemDependentData_CairoPath(size_t nSizeMeasure
     , mbNoJoin(bNoJoin)
     , mbAntiAlias(bAntiAlias)
 {
+    cairo_get_matrix(cr, &maMatrix);
     static const bool bFuzzing = comphelper::IsFuzzing();
 
     // tdf#129845 only create a copy of the path when nSizeMeasure is
@@ -351,6 +352,14 @@ SystemDependentData_CairoPath::SystemDependentData_CairoPath(size_t nSizeMeasure
             maStroke = *pStroke;
         }
     }
+}
+
+bool SystemDependentData_CairoPath::isCreatedUnder(cairo_t* cr) const
+{
+    cairo_matrix_t aCurrent;
+    cairo_get_matrix(cr, &aCurrent);
+    return aCurrent.xx == maMatrix.xx && aCurrent.yx == maMatrix.yx && aCurrent.xy == maMatrix.xy
+           && aCurrent.yy == maMatrix.yy && aCurrent.x0 == maMatrix.x0 && aCurrent.y0 == maMatrix.y0;
 }
 
 SystemDependentData_CairoPath::~SystemDependentData_CairoPath()
@@ -389,6 +398,16 @@ void add_polygon_path(cairo_t* cr, const basegfx::B2DPolyPolygon& rPolyPolygon,
         rPolyPolygon.getSystemDependentData<SystemDependentData_CairoPath>(
             basegfx::SDD_Type::SDDType_CairoPath));
 
+    // the buffered path is only valid under the matrix and pixel snap it was
+    // created with
+    if (pSystemDependentData_CairoPath
+        && (nullptr == pSystemDependentData_CairoPath->getCairoPath()
+            || pSystemDependentData_CairoPath->getAntiAlias() == bPixelSnap
+            || !pSystemDependentData_CairoPath->isCreatedUnder(cr)))
+    {
+        pSystemDependentData_CairoPath.reset();
+    }
+
     if (pSystemDependentData_CairoPath)
     {
         // re-use data
@@ -410,7 +429,7 @@ void add_polygon_path(cairo_t* cr, const basegfx::B2DPolyPolygon& rPolyPolygon,
         // for decisions how/what to buffer, see Note in WinSalGraphicsImpl::drawPolyPolygon
         pSystemDependentData_CairoPath
             = rPolyPolygon.addOrReplaceSystemDependentData<SystemDependentData_CairoPath>(
-                nSizeMeasure, cr, false, false, nullptr);
+                nSizeMeasure, cr, false, !bPixelSnap, nullptr);
     }
 }
 
@@ -1223,7 +1242,8 @@ bool CairoCommon::drawPolyLine(const basegfx::B2DHomMatrix& rObjectToDevice,
             || pSystemDependentData_CairoPath->getNoJoin() != bNoJoin
             || pSystemDependentData_CairoPath->getAntiAlias() != bAntiAlias
             || !strokeEquals(pSystemDependentData_CairoPath->getStroke(), pStroke)
-            || bPixelSnapHairline /*tdf#124700*/)
+            || bPixelSnapHairline /*tdf#124700*/
+            || !pSystemDependentData_CairoPath->isCreatedUnder(cr))
         {
             // data invalid, forget
             pSystemDependentData_CairoPath.reset();
